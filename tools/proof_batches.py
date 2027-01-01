@@ -124,7 +124,7 @@ def audit(proved, commit):
         audit_module(module, expected)
     if revision() != commit:
         raise ValueError("proof revision changed during audit")
-    print(f"{commit}: checked {len(proved)} rows across {len(modules)} modules")
+    print(f"{commit}: proved rows checked = {len(proved)}, modules = {len(modules)}")
 
 
 def main():
@@ -139,8 +139,10 @@ def main():
     print(f"Linked {len(proved)} proved rows in {len(rows)} federal rows")
     if args.title:
         prefix = f"/us/usc/t{args.title}/"
-        proved = {r["id"]: proved[r["id"]] for r in rows
-                  if r["proved_in_lean"] and r["provision"].startswith(prefix)}
+        # A file can mix titles. Check the complete module for each selected row.
+        selected = {proved[r["id"]]["module"] for r in rows
+                    if r["proved_in_lean"] and r["provision"].startswith(prefix)}
+        proved = {key: link for key, link in proved.items() if link["module"] in selected}
     if commit:
         audit(proved, commit)
 
