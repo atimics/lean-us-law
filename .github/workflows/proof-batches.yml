@@ -1,0 +1,45 @@
+name: Federal proof coverage
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      LEAN_NUM_THREADS: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/
+            /data/faults.jsonl
+            /UsLaw/Faults/
+            /UsLaw/Kernel/
+            /UsLaw/Usc/T26/
+            /UsLaw/Usc/T27/
+            /UsLaw/Usc/T29/
+            /lean-toolchain
+            /lakefile.toml
+            /lake-manifest.json
+            /.gitignore
+      - uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c
+        with:
+          auto-config: false
+          use-mathlib-cache: false
+          use-github-cache: false
+          build: false
+          lint: false
+          test: false
+      - name: Reject missing links, unexpected dependencies and stale revisions
+        run: python3 tools/test_proof_batches.py
+      - name: Check complete structural coverage and run the Title 27 pilot in Lean
+        run: python3 tools/proof_batches.py --title 27

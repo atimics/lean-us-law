@@ -83,3 +83,36 @@ and those inputs, the programs above and `lake build` reproduce everything else.
 target and the words are the same; when the parser of the CFR changes how it places paragraphs, `tools/cfr_remap.py`
 maps the identifiers the readings were recorded under to the new ones (`compute` per title with the old and the new
 parser, then `apply`).
+
+## Federal proof coverage
+
+Run these commands from the package root.
+
+```sh
+python3 tools/test_proof_batches.py
+python3 tools/proof_batches.py --structure-only
+python3 tools/proof_batches.py --title 27
+```
+
+The generator writes `build/fault_batches.jsonl` beside its statistics.
+Each Lean fault has a module, its `okN` check and, for proved faults, the
+`proved` theorem. Data-only rows have no Lean batch. The structural command
+derives the links again from the committed Lean modules and checks the
+entire federal table for omissions, duplicates and incorrect labels. It
+does not run the kernel. CI then builds the modules needed for the Title 27
+pilot and checks the selected proofs with Lean. If a new batch imports
+additional titles, extend the pilot workflow's sparse checkout as needed.
+
+For a release, commit any regenerated federal modules and data first.
+`python3 tools/export_results.py` builds the needed modules, checks each
+module's transitive axiom dependencies in Lean and checks every printed
+report before writing results. `python3 tools/proof_batches.py` runs the same
+full audit without exporting. Use the full checkout and set
+`LEAN_NUM_THREADS` to fit the machine's memory. Only `propext`,
+`Classical.choice` and `Quot.sound` are permitted. Missing batch members,
+unexpected axioms, dirty inputs and revision changes stop the export.
+
+The next federal export adds `lean_ok`, `lean_proved` and `proof_commit`
+for proved rows. Mechanical and reading rows leave those fields empty.
+Old results remain unchanged until regenerated. The proof audit does not
+evaluate legal interpretations or cover state datasets.
