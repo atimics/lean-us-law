@@ -1220,6 +1220,7 @@ for f in ok:
     corpus = CORPUS_DIR[f["site"][0].split("/")[2]]
     by_kind[(corpus, f["kind"])].append(f)
 mods = []
+batches = []
 
 
 def lean_str(t):
@@ -1301,10 +1302,17 @@ for (corpus, kind), fs in sorted(by_kind.items()):
             lines.append(f"/-- These faults are proved from the official structure (their evidence is of a proving kind, and checks above), "
                          "not merely recorded. -/")
             lines.append(f"theorem proved : [{', '.join(proved)}].all (fun f => f.evidence.proves) = true := by decide +kernel")
+        for j, chunk in enumerate(chunks):
+            for name in chunk:
+                batches.append({"id": name[2:], "module": ns, "ok": f"{ns}.ok{j}",
+                                "proved": f"{ns}.proved" if name in proved else None})
         lines += ["", f"end {ns}", ""]
         (d / f"F{fno}.lean").write_text("\n".join(lines), encoding="utf-8")
         mods.append(ns)
 (L / "UsLaw" / "Faults.lean").write_text("\n".join(f"import {m}" for m in sorted(mods)) + "\n", encoding="utf-8")
+with (B / "fault_batches.jsonl").open("w", encoding="utf-8") as out:
+    for batch in batches:
+        out.write(json.dumps(batch) + "\n")
 summary = Counter((FAM[f["kind"]], f["kind"], "proved" if (f["proves"] and f["ev_ok"]) else "recorded") for f in faults)
 (B / "faults_stats.json").write_text(json.dumps({"stats": dict(stats), "summary": {"|".join(k): v for k, v in summary.items()},
                                                  "total": len(faults), "in_lean": len(ok)}, indent=1), encoding="utf-8")

@@ -10,6 +10,8 @@ import csv, html, json, re, sqlite3, sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+import proof_batches
+
 L = Path(".")
 R = L / "results"
 FAMILIES = ["reference", "numbering", "wording", "logic", "outdated"]
@@ -43,7 +45,8 @@ GENERAL = re.compile(r"/us/usc/t[^/]+/s(101|1|2|3|102|103|10101|101a)(/|$)")
 EXPIRED_170 = re.compile(r"^/us/cfr/t40/s170\.(\d+)(/|$)")
 NOTE_170 = "40 CFR 170.2(b): sections 170.1 to 170.260 expired on 2 January 2017, so this is not a fault of law in force."
 COLUMNS = ["id", "family", "kind", "basis", "citation", "provision_id", "official_url", "words", "target_citation", "target_id",
-           "explanation", "severity", "source", "where", "cause", "shape", "in_force", "lean_decl", "lean_file", "screen_note", "featured"]
+           "explanation", "severity", "source", "where", "cause", "shape", "in_force", "lean_decl", "lean_file", "lean_ok", "lean_proved",
+           "proof_commit", "screen_note", "featured"]
 ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII",
          "XVIII", "XIX", "XX", "XXI", "XXII", "XXIII", "XXIV", "XXV", "XXVI", "XXVII"]
 
@@ -121,15 +124,17 @@ def basis_of(f):
 
 
 # --- inputs
+proof_commit = proof_batches.revision()
 faults = [json.loads(l) for l in open(L / "data/faults.jsonl", encoding="utf-8")]
 screen = {}
 if (L / "data/logic_screen.jsonl").exists():
     screen = {r["id"]: r for r in map(json.loads, open(L / "data/logic_screen.jsonl", encoding="utf-8"))}
-decl = {}
-for fp in sorted((L / "UsLaw/Faults").rglob("*.lean")):
-    mod = ".".join(fp.with_suffix("").parts)
-    for m in re.finditer(r"^noncomputable def (f_[0-9a-f]+) : Fault", fp.read_text(encoding="utf-8"), re.M):
-        decl[m.group(1)[2:]] = (f"{mod}.{m.group(1)}", fp.as_posix())
+links = proof_batches.source_links()
+proved = proof_batches.match_rows(faults, links)
+# Audit from current sources instead of trusting reports from a previous build.
+proof_batches.audit(proved, proof_commit)
+decl = {key: (link["module"] + ".f_" + key, link["module"].replace(".", "/") + ".lean")
+        for key, link in links.items()}
 # whether each provision is in force: its section's status and its subdivision's, read from the structure files
 need = set()
 for f in faults:
@@ -190,6 +195,7 @@ def screen_note(f):
 
 rows = []
 for f in faults:
+    proof = proved.get(f["id"])
     note = screen_note(f)
     live = in_force(f["provision"])
     if NOTE_170 in note:
@@ -200,9 +206,14 @@ for f in faults:
                  "severity": f.get("severity", ""), "source": f["source"], "where": f.get("where", ""), "cause": f.get("cause", ""),
                  "shape": f.get("shape", ""), "in_force": live,
                  "lean_decl": decl.get(f["id"], ("", ""))[0], "lean_file": decl.get(f["id"], ("", ""))[1],
+                 "lean_ok": proof["ok"] if proof else "", "lean_proved": proof["proved"] if proof else "",
+                 "proof_commit": proof_commit if proof else "",
                  "screen_note": note, "featured": f["id"] in FEATURED})
 rows.sort(key=lambda r: (FAMILIES.index(r["family"]), r["kind"], r["provision_id"], r["id"]))
 assert not any(r["basis"] == "proved" and r["source"].startswith("reading") for r in rows), "a reading-only fault marked proved"
+
+if proof_batches.revision() != proof_commit:
+    raise ValueError("proof revision changed before export")
 
 # --- tables
 R.mkdir(exist_ok=True)
@@ -420,6 +431,7 @@ are 1 and 0.
 | `shape` | the form of a slip or a logic fault: for a figure slip `conversion`, `arithmetic`, `count`, `range` or `words`; `two figures` (two figures for one thing); `parentheses` (a parenthesis never closed or never opened); `grammar` (a wrong word form); `past when written` and `never applies` for an impossible rule; `shares` (shares that cannot add up) |
 | `in_force` | whether the provision is in force in the build's structure (empty when the provision is not in it) |
 | `lean_decl`, `lean_file` | the fault's Lean declaration and the file that holds it |
+| `lean_ok`, `lean_proved`, `proof_commit` | for proved rows only, the evidence check, proof-kind check and audited source revision |
 | `screen_note` | for logic faults, what a screen of the official text found that makes the fault doubtful: quoted words not in the text, a definition that applies title-wide, a section the regulation itself says expired; empty when nothing was found |
 | `featured` | true for the five faults shown in the blog post *Logical errors in US law* and its film |
 
